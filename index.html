@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Qwerty Learner v33.0</title>
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg: #f5f7fa;
+            --surface: #ffffff;
+            --text-main: #111827;
+            --text-sub: #6b7280;
+            --primary: #3b82f6;
+            --primary-light: #eff6ff;
+            --accent: #6366f1;
+            --shadow: 0 4px 20px rgba(0,0,0,0.06);
+            --safe-bottom: env(safe-area-inset-bottom);
+            --nav-height: 70px;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+        
+        body { 
+            margin: 0; height: 100vh; overflow: hidden; 
+            font-family: 'Nunito', sans-serif; 
+            background: var(--bg); color: var(--text-main);
+            display: flex; flex-direction: column;
+        }
+
+        /* --- 布局容器 --- */
+        .app-view {
+            flex: 1; display: none; flex-direction: column; 
+            padding: 20px; padding-bottom: calc(var(--nav-height) + 20px);
+            height: 100%; overflow-y: auto;
+        }
+        .app-view.active { display: flex; }
+
+        /* --- 首页：上下布局 --- */
+        /* 上半部分：展示区 */
+        .home-top {
+            flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
+            min-height: 40%;
+        }
+        .greeting { font-size: 14px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+        .big-stat { font-size: 56px; font-weight: 800; color: var(--text-main); line-height: 1; }
+        .stat-label { font-size: 16px; color: var(--text-sub); font-weight: 600; margin-top: 5px; }
+
+        /* 下半部分：操作区 (下沉布局) */
+        .home-bottom {
+            display: flex; flex-direction: column; gap: 15px;
+        }
+
+        /* 当前书本卡片 */
+        .book-card {
+            background: var(--surface); padding: 25px; border-radius: 24px;
+            box-shadow: var(--shadow); display: flex; justify-content: space-between; align-items: center;
+            border: 2px solid transparent; transition: 0.2s;
+        }
+        .book-card:active { transform: scale(0.98); border-color: var(--primary); }
+        
+        /* 模式网格 */
+        .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .mode-btn {
+            background: var(--surface); padding: 20px; border-radius: 20px; 
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            box-shadow: var(--shadow); height: 110px; position: relative; overflow: hidden;
+        }
+        .mode-btn:active { background: var(--primary-light); }
+        .mode-icon { font-size: 32px; margin-bottom: 8px; }
+        .mode-name { font-size: 15px; font-weight: 700; color: var(--text-main); }
+        .mode-tag { position: absolute; top: 10px; right: 10px; font-size: 10px; font-weight: 800; color: var(--primary); background: var(--primary-light); padding: 2px 6px; border-radius: 6px; }
+
+        /* --- 学习页 (全屏沉浸) --- */
+        .learn-view {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg); z-index: 999; display: none;
+            flex-direction: column;
+        }
+        
+        /* 顶部进度条 */
+        .learn-header { padding: 15px 20px; display: flex; align-items: center; gap: 15px; }
+        .close-icon { font-size: 24px; color: var(--text-sub); padding: 5px; cursor: pointer; }
+        .progress-track { flex: 1; height: 8px; background: rgba(0,0,0,0.1); border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; background: var(--primary); width: 0%; border-radius: 4px; transition: width 0.3s; }
+
+        /* 核心内容 (垂直居中 + 撑满) */
+        .learn-content {
+            flex: 1; display: flex; flex-direction: column; 
+            justify-content: center; align-items: center; padding: 0 20px;
+            width: 100%;
+        }
+
+        /* 单词展示 - 强制单行 */
+        .word-box { width: 100%; text-align: center; margin-bottom: 20px; }
+        .word-text { 
+            font-size: 13vw; /* 视口宽度决定字号，超大 */
+            font-weight: 900; color: var(--text-main);
+            white-space: nowrap; /* ❌ 绝不换行 */
+            overflow: visible; /* 允许稍微溢出一点点 */
+            line-height: 1.1;
+        }
+        .phonetic { 
+            font-size: 20px; color: var(--text-sub); font-family: 'Inter', sans-serif; 
+            background: rgba(0,0,0,0.05); padding: 5px 15px; border-radius: 20px;
+            display: inline-block; margin-top: 10px;
+        }
+
+        /* 释义 (底部弹出感) */
+        .def-box {
+            width: 100%; min-height: 100px;
+            background: var(--surface); padding: 25px; border-radius: 20px;
+            text-align: center; box-shadow: var(--shadow);
+            opacity: 0; transform: translateY(20px); transition: 0.2s;
+            display: flex; flex-direction: column; justify-content: center;
+        }
+        .def-box.show { opacity: 1; transform: translateY(0); }
+        .def-text { font-size: 22px; font-weight: 700; color: var(--text-main); line-height: 1.4; }
+
+        /* 底部操作区 (拇指热区) */
+        .dock {
+            padding: 20px 20px calc(20px + var(--safe-bottom));
+            width: 100%; display: flex; gap: 15px;
+        }
+        .btn-big {
+            flex: 1; height: 75px; border-radius: 24px; border: none;
+            font-size: 20px; font-weight: 800; color: white;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.15); transition: 0.1s;
+        }
+        .btn-big:active { transform: scale(0.95); }
+        .btn-red { background: #ff4757; box-shadow: 0 10px 20px rgba(255, 71, 87, 0.3); }
+        .btn-green { background: #2ed573; box-shadow: 0 10px 20px rgba(46, 213, 115, 0.3); }
+        .btn-blue { background: var(--primary); box-shadow: 0 10px 20px rgba(59, 130, 246, 0.3); }
+        .btn-yellow { background: #ffa502; color: white; }
+
+        /* 底部导航 */
+        .tab-bar {
+            position: fixed; bottom: 0; left: 0; width: 100%; height: calc(var(--nav-height) + var(--safe-bottom));
+            background: var(--surface); border-top: 1px solid rgba(0,0,0,0.05);
+            display: flex; padding-bottom: var(--safe-bottom); z-index: 100;
+        }
+        .tab-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #ccc; }
+        .tab-item.active { color: var(--text-main); }
+        .tab-icon { font-size: 26px; margin-bottom: 2px; }
+        .tab-label { font-size: 10px; font-weight: 700; }
+
+        /* 书架列表 */
+        .lib-list { display: flex; flex-direction: column; gap: 15px; }
+        .lib-card { background: var(--surface); padding: 20px; border-radius: 18px; display: flex; justify-content: space-between; align-items: center; box-shadow: var(--shadow); }
+        .lib-card.active { border: 2px solid var(--primary); background: var(--primary-light); }
+        
+        /* 拼写输入框 */
+        .type-input { 
+            font-size: 40px; font-weight: 800; text-align: center; border: none; 
+            border-bottom: 3px solid #ccc; background: transparent; width: 80%;
+            font-family: 'Nunito', sans-serif; padding: 10px; outline: none; margin-top: 30px;
+        }
+        .type-input:focus { border-color: var(--primary); }
+
+        /* 连线 */
+        .match-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; height: 100%; align-content: center; }
+        .match-card { background: var(--surface); padding: 15px; border-radius: 16px; font-size: 16px; font-weight: 700; display: flex; align-items: center; justify-content: center; text-align: center; min-height: 80px; box-shadow: var(--shadow); border: 2px solid transparent; }
+        .match-card.selected { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+        .match-card.matched { opacity: 0; pointer-events: none; }
+        .match-card.error { border-color: #ff4757; color: #ff4757; background: #ffe0e3; animation: shake 0.4s; }
+
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+    </style>
+</head>
+<body>
+
+    <div id="view-home" class="app-view active">
+        <div class="home-top">
+            <div class="greeting">TODAY'S WORDS</div>
+            <div class="big-stat" id="stat-today">0</div>
+            <div class="stat-label" style="color:var(--primary)">Keep going!</div>
+        </div>
+
+        <div class="home-bottom">
+            <div class="book-card" onclick="switchTab('library')">
+                <div>
+                    <div style="font-size:12px; color:var(--text-sub); margin-bottom:5px;">正在学习</div>
+                    <div style="font-size:18px; font-weight:800;" id="home-book">无词书</div>
+                </div>
+                <div style="font-size:20px; opacity:0.5;">👉</div>
+            </div>
+
+            <div class="mode-grid">
+                <div class="mode-btn" onclick="startMode('card')">
+                    <div class="mode-tag">推荐</div>
+                    <div class="mode-icon">📇</div><div class="mode-name">单词卡</div>
+                </div>
+                <div class="mode-btn" onclick="startMode('typing')">
+                    <div class="mode-icon">⌨️</div><div class="mode-name">拼写</div>
+                </div>
+                <div class="mode-btn" onclick="startMode('match')">
+                    <div class="mode-icon">🧩</div><div class="mode-name">连线</div>
+                </div>
+                <div class="mode-btn" onclick="startMode('review')">
+                    <div class="mode-tag" style="background:#e0e7ff; color:#6366f1">SRS</div>
+                    <div class="mode-icon">🧠</div><div class="mode-name">复习</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="view-library" class="app-view">
+        <h1 style="font-size:28px; margin: 20px 0;">书架</h1>
+        <div class="lib-list" id="lib-list"></div>
+        <button class="hero-btn" style="margin-top:30px; background:var(--text-main); color:white; padding:15px; border-radius:16px; border:none; font-size:16px; font-weight:700;" onclick="document.getElementById('file-input').click()">+ 导入新文件</button>
+    </div>
+
+    <div class="tab-bar">
+        <div class="tab-item active" onclick="switchTab('home')" id="nav-home">
+            <div class="tab-icon">🏠</div><div class="tab-label">首页</div>
+        </div>
+        <div class="tab-item" onclick="switchTab('library')" id="nav-library">
+            <div class="tab-icon">📚</div><div class="tab-label">书架</div>
+        </div>
+    </div>
+
+    <div id="learn-view" class="learn-view">
+        <div class="learn-header">
+            <div class="close-icon" onclick="quitLearning()">✕</div>
+            <div class="progress-track"><div class="progress-fill" id="learn-bar"></div></div>
+            <div style="width:30px"></div>
+        </div>
+
+        <div class="learn-content">
+            <div id="eng-card" style="display:none; width:100%;">
+                <div class="word-box">
+                    <div class="word-text" id="fc-word">Word</div>
+                    <div class="phonetic" onclick="playTTS()">🔊 <span id="fc-phone">...</span></div>
+                </div>
+                <div class="def-box" id="fc-def-box">
+                    <div class="def-text" id="fc-def">Definition</div>
+                </div>
+            </div>
+
+            <div id="eng-typing" style="display:none; width:100%; text-align:center;">
+                <div class="word-text" id="type-visual">_ _ _</div>
+                <div class="def-text" id="type-def" style="margin-top:20px; opacity:0.6; font-size:18px;">Def</div>
+                <input type="text" class="type-input" id="type-input" spellcheck="false" autocomplete="off">
+            </div>
+
+            <div id="eng-match" style="display:none; width:100%; height:100%;">
+                <div class="match-grid" id="match-area"></div>
+            </div>
+        </div>
+
+        <div class="dock" id="dock-init">
+            <button class="btn-big btn-red" onclick="onFail()">😭 没印象</button>
+            <button class="btn-big btn-green" onclick="onPass()">😎 认识</button>
+        </div>
+        <div class="dock" id="dock-check" style="display:none">
+            <button class="btn-big btn-yellow" onclick="onMistake()">记错了</button>
+            <button class="btn-big btn-blue" onclick="onNext()">下一个</button>
+        </div>
+        <div class="dock" id="dock-next" style="display:none">
+            <button class="btn-big btn-blue" onclick="onNext()">继续 →</button>
+        </div>
+        <div class="dock" id="dock-empty" style="display:none"></div> </div>
+
+    <input type="file" id="file-input" hidden accept=".xlsx,.xls,.json">
+
+    <script>
+        // Data
+        const DB_KEY = 'qwerty_v33_db';
+        let db = { books: [], curId: null, today: 0, date: 0 };
+        let session = { list: [], idx: 0, mistakes: [], mode: 'card', match: {l:null, r:null} };
+        const audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+
+        // Init
+        window.onload = () => {
+            const s = localStorage.getItem(DB_KEY);
+            if(s) db = JSON.parse(s);
+            if(db.date !== new Date().setHours(0,0,0,0)) { db.today=0; db.date=new Date().setHours(0,0,0,0); save(); }
+            
+            // Auto inject
+            if(!db.books.length) {
+                const d = [{word:"experience",trans:"经验",phone:"/ɪk'spɪrɪəns/"},{word:"university",trans:"大学",phone:"/ju:nɪ'vɜ:səti/"},{word:"incredible",trans:"难以置信的",phone:"/ɪn'krɛdəbl/"}];
+                db.books.push({id:'demo',name:'✨ 体验词库',list:d.map(i=>({...i,learned:false})),index:0}); db.curId='demo'; save();
+            }
+            refreshHome();
+        };
+        const save = () => localStorage.setItem(DB_KEY, JSON.stringify(db));
+
+        // Navigation
+        window.switchTab = (t) => {
+            document.querySelectorAll('.app-view').forEach(e=>e.classList.remove('active'));
+            document.getElementById('view-'+t).classList.add('active');
+            document.querySelectorAll('.tab-item').forEach(e=>e.classList.remove('active'));
+            document.getElementById('nav-'+t).classList.add('active');
+            if(t==='home') refreshHome();
+            if(t==='library') refreshLib();
+        };
+
+        function refreshHome() {
+            document.getElementById('stat-today').innerText = db.today;
+            const bk = db.books.find(b=>b.id===db.curId);
+            if(bk) document.getElementById('home-book').innerText = bk.name;
+            else document.getElementById('home-book').innerText = "请选择词书";
+        }
+
+        function refreshLib() {
+            const l = document.getElementById('lib-list'); l.innerHTML='';
+            db.books.forEach(b=>{
+                const d=document.createElement('div'); d.className=`lib-card ${b.id===db.curId?'active':''}`;
+                d.innerHTML = `<div><div style="font-weight:800; font-size:18px;">${b.name}</div><div style="font-size:12px; color:var(--text-sub); margin-top:5px;">${b.list.length} 词</div></div><div style="font-size:24px; color:${b.id===db.curId?'var(--primary)':'#eee'}">✔</div>`;
+                d.onclick=()=>{db.curId=b.id; save(); refreshLib();};
+                d.ondblclick=()=>{if(confirm('删除?')){db.books=db.books.filter(x=>x.id!==b.id); if(db.curId===b.id)db.curId=null; save(); refreshLib();}};
+                l.appendChild(d);
+            });
+        }
+
+        // Logic
+        window.startMode = (mode) => {
+            const bk = db.books.find(b=>b.id===db.curId);
+            if(!bk) return switchTab('library');
+            const un = bk.list.filter(w=>!w.learned);
+            const ln = bk.list.filter(w=>w.learned);
+            let pool = un.length>=10 ? shuffle(un).slice(0,10) : un.concat(shuffle(ln).slice(0, 10-un.length));
+            session = { list:pool, idx:0, mistakes:[], mode:mode, match:{l:null,r:null} };
+            
+            document.getElementById('learn-view').style.display = 'flex';
+            document.querySelector('.bottom-nav').style.display = 'none'; // Hide nav
+            renderRound();
+        };
+        
+        window.startReview = () => {
+             const bk = db.books.find(b=>b.id===db.curId);
+             if(!bk) return;
+             const due = bk.list.filter(w=>w.learned); // Simple review all learned for now
+             if(!due.length) return alert('暂无复习内容');
+             session = { list:shuffle(due).slice(0,20), idx:0, mistakes:[], mode:'card' };
+             document.getElementById('learn-view').style.display = 'flex';
+             document.querySelector('.bottom-nav').style.display = 'none';
+             renderRound();
+        }
+
+        function renderRound() {
+            if(session.idx >= session.list.length) return finish();
+            const w = session.list[session.idx];
+            document.getElementById('learn-bar').style.width = (session.idx/session.list.length*100)+'%';
+            
+            ['eng-card','eng-typing','eng-match'].forEach(id=>document.getElementById(id).style.display='none');
+            ['dock-init','dock-check','dock-next','dock-empty'].forEach(id=>document.getElementById(id).style.display='none');
+            
+            if(session.mode==='card') {
+                document.getElementById('eng-card').style.display='block';
+                document.getElementById('fc-word').innerText = w.word;
+                document.getElementById('fc-phone').innerText = w.phone || '/.../';
+                document.getElementById('fc-def').innerText = w.trans;
+                document.getElementById('fc-def-box').classList.remove('show');
+                document.getElementById('dock-init').style.display='flex';
+                playTTS(w.word);
+            } else if(session.mode==='typing') {
+                document.getElementById('eng-typing').style.display='block';
+                document.getElementById('dock-empty').style.display='flex'; // Placeholder
+                document.getElementById('type-visual').innerText = w.word.replace(/./g, '_ ');
+                document.getElementById('type-def').innerText = w.trans;
+                const inp = document.getElementById('type-input');
+                inp.value=''; inp.focus();
+                playTTS(w.word);
+                inp.oninput = (e) => {
+                    if(e.target.value.trim().toLowerCase() === w.word.toLowerCase()) {
+                        e.target.style.color='var(--primary)';
+                        markLearned(); setTimeout(next, 400);
+                    }
+                };
+            } else {
+                document.getElementById('eng-match').style.display='block';
+                document.getElementById('dock-empty').style.display='flex';
+                initMatch();
+            }
+        }
+
+        // Interaction
+        window.onPass = () => {
+            document.getElementById('fc-def-box').classList.add('show');
+            document.getElementById('dock-init').style.display='none';
+            document.getElementById('dock-check').style.display='flex';
+            playSysSound('ding');
+        };
+        window.onFail = () => {
+            document.getElementById('fc-def-box').classList.add('show');
+            document.getElementById('dock-init').style.display='none';
+            document.getElementById('dock-next').style.display='flex';
+            playSysSound('bloop');
+        };
+        window.onNext = () => { markLearned(); next(); };
+        window.onMistake = () => { next(); }; // Simple skip
+        function next() { session.idx++; renderRound(); }
+
+        function markLearned() {
+            const w=session.list[session.idx];
+            const bk=db.books.find(b=>b.id===db.curId);
+            if(bk) { const t=bk.list.find(i=>i.word===w.word); if(t && !t.learned) { t.learned=true; db.today++; } }
+            save();
+        }
+        
+        function finish() {
+            confetti({particleCount:100, spread:70, origin:{y:0.6}});
+            alert('🎉 完成!');
+            quitLearning();
+        }
+        window.quitLearning = () => {
+            document.getElementById('learn-view').style.display='none';
+            document.querySelector('.bottom-nav').style.display = 'flex';
+            refreshHome();
+        };
+
+        // Match Logic
+        function initMatch() {
+            const pool = session.list.slice(session.idx, session.idx+4);
+            if(pool.length===0) return finish();
+            const box = document.getElementById('match-area'); box.innerHTML='';
+            session.match={l:null, r:null};
+            let items=[];
+            pool.forEach((w,i) => { items.push({txt:w.word, id:i, type:'l'}); items.push({txt:w.trans, id:i, type:'r'}); });
+            shuffle(items).forEach(it => {
+                const d=document.createElement('div'); d.className='match-card'; d.innerText=it.txt;
+                d.onclick=()=>handleMatch(d, it); box.appendChild(d);
+            });
+        }
+        function handleMatch(el, it) {
+            if(el.classList.contains('matched')) return;
+            if(session.match[it.type]) session.match[it.type].classList.remove('selected');
+            el.classList.add('selected'); session.match[it.type] = {el:el, id:it.id};
+            
+            if(session.match.l && session.match.r) {
+                const l=session.match.l; const r=session.match.r;
+                if(l.id === r.id) {
+                    l.el.classList.add('matched'); r.el.classList.add('matched');
+                    playSysSound('ding'); markLearned(session.list[session.idx+l.id].word);
+                } else {
+                    playSysSound('bloop');
+                    l.el.classList.add('error'); r.el.classList.add('error');
+                    setTimeout(()=>{ l.el.classList.remove('error','selected'); r.el.classList.remove('error','selected'); },400);
+                }
+                session.match={l:null,r:null};
+                if(document.querySelectorAll('.match-card:not(.matched)').length===0) { session.idx+=4; setTimeout(renderRound, 400); }
+            }
+        }
+
+        // Utils
+        function shuffle(a){return a.sort(()=>Math.random()-0.5);}
+        function playTTS(t) { window.speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(t); u.lang='en-US'; window.speechSynthesis.speak(u); }
+        function playSysSound(t) {
+            const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination);
+            if(t==='ding'){ o.frequency.setValueAtTime(600,audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.01,audioCtx.currentTime+0.15); o.start(); o.stop(audioCtx.currentTime+0.15); }
+            else { o.type='triangle'; o.frequency.setValueAtTime(100,audioCtx.currentTime); g.gain.linearRampToValueAtTime(0.01,audioCtx.currentTime+0.1); o.start(); o.stop(audioCtx.currentTime+0.1); }
+        }
+        document.getElementById('file-input').onchange=(e)=>{
+            const f=e.target.files[0]; const r=new FileReader();
+            r.onload=(evt)=>{
+                try {
+                    let d=JSON.parse(evt.target.result).map(i=>({word:i.name,trans:Array.isArray(i.trans)?i.trans.join(' '):i.trans, phone:i.usphone||'', learned:false}));
+                    db.books.push({id:'b_'+Date.now(), name:f.name.split('.')[0], list:d, index:0}); db.curId=db.books[db.books.length-1].id; save(); alert('导入成功');
+                } catch(x){alert('请上传标准JSON');}
+            };
+            r.readAsText(f);
+        };
+    </script>
+</body>
+</html>
